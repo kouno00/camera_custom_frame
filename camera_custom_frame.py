@@ -2663,7 +2663,9 @@ class CCF_OT_SavePreset(Operator):
             settings.active_preset_index = len(settings.presets) - 1
 
         settings.has_scene_frame_data = True
+        settings.new_preset_name = ""
         save_presets_to_disk(settings)
+        tag_redraw_view3d(self, context)
         self.report({'INFO'}, "Preset saved (auto-loads on restart)")
         return {'FINISHED'}
 
