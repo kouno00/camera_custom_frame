@@ -1748,6 +1748,7 @@ def _apply_top_saved_preset_if_no_scene_data(settings, context):
     """
     When scene has no custom frame data yet, load saved presets from disk if needed
     and apply the top-most preset (index 0) when enabling Custom Frame Gizmo.
+    Always applies the preset's Base Resolution even if the lock toggle is currently ON.
     """
     if getattr(settings, "has_scene_frame_data", False):
         return False
@@ -1764,9 +1765,15 @@ def _apply_top_saved_preset_if_no_scene_data(settings, context):
     except Exception:
         return False
 
-    apply_preset_payload(settings, loaded)
+    prev_locked = bool(getattr(settings, "base_res_locked", False))
+    settings.base_res_locked = False
+    try:
+        apply_preset_payload(settings, loaded)
+    finally:
+        settings.base_res_locked = prev_locked
+
     settings.active_preset_index = 0
-    settings.new_preset_name = top_preset.name
+    settings.new_preset_name = ""
     settings.has_scene_frame_data = True
     if context:
         _refresh_base_ref_for_new_resolution(settings, context)
