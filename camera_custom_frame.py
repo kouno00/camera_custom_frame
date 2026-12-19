@@ -2572,6 +2572,7 @@ class CCF_OT_SavePreset(Operator):
         preset_name = settings.new_preset_name.strip() or f"Preset {len(settings.presets) + 1:02d}"
         payload = {
             "base_resolution": serialize_base_res(settings),
+            "camera_border": serialize_camera_border(settings),
             "active_layer_index": int(settings.active_layer_index),
             "layers": serialize_layers(settings),
         }
@@ -2702,6 +2703,7 @@ class CCF_OT_ExportJSON(Operator):
         payload = {
             "version": 6,
             "base_resolution": serialize_base_res(settings),
+            "camera_border": serialize_camera_border(settings),
             "active_layer_index": int(settings.active_layer_index),
             "layers": serialize_layers(settings),
         }
@@ -3418,4 +3420,3 @@ def unregister():
 
 if __name__ == "__main__":
     register()
-
