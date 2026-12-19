@@ -13,6 +13,7 @@ import gpu
 import json
 import math
 import numpy as np
+import blf
 import os
 from bpy.app.handlers import persistent
 from bpy.types import (
@@ -3375,6 +3376,16 @@ def _ccf_draw_callback_px():
             if guide_verts:
                 guide_width = max(0.5, item.line_width * 0.5)
                 draw_polyline_2d(guide_verts, draw_col, guide_width, region)
+
+            if layer.name:
+                font_id = 0
+                blf.size(font_id, 16)
+                blf.color(font_id, draw_col[0], draw_col[1], draw_col[2], draw_col[3])
+                tw, th = blf.dimensions(font_id, layer.name)
+                pad_x = 4.0
+                pad_y = 4.0
+                blf.position(font_id, x1 - tw - pad_x, y1 + pad_y, 0.0)
+                blf.draw(font_id, layer.name)
 
         draw_animation_pegbar_tap(context, cam_obj, settings, layer, region)
 
