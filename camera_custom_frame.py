@@ -53,6 +53,11 @@ translations_dict = {
         ("*", "Base Resolution X"): "基準解像度 X",
         ("*", "Base horizontal resolution in pixels (100% reference without overscan)"): "基準となる横解像度 (px)（オーバースキャン前の100%基準）",
         ("*", "Base Resolution Y"): "基準解像度 Y",
+        ("*", "Camera Frame Border"): "カメラフレーム枠",
+        ("*", "Show Camera Frame Border"): "カメラフレーム枠を表示",
+        ("*", "Draw a colored border around the entire active camera frame in Camera View"): "カメラ視点の全体カメラフレーム外周に任意の色の枠を表示します",
+        ("*", "Border Color"): "枠の色",
+        ("*", "Border Line Width"): "枠の線幅",
         ("*", "Base vertical resolution in pixels (100% reference without overscan)"): "基準となる縦解像度 (px)（オーバースキャン前の100%基準）",
         ("*", "Use Current Scene Resolution"): "現在のシーン解像度を取得",
         ("*", "Set Base Resolution from current Output Properties resolution"): "現在の出力プロパティの解像度を基準解像度に設定します",
@@ -330,6 +335,12 @@ def save_presets_to_disk(settings):
             parsed = json.loads(p.data_json)
         except Exception:
             parsed = {}
+        if isinstance(parsed, dict):
+            parsed.pop("group", None)
+            if isinstance(parsed.get("layers"), list):
+                for l_entry in parsed["layers"]:
+                    if isinstance(l_entry, dict):
+                        l_entry.pop("group", None)
         presets_list.append({
             "name": p.name,
             "data": parsed,
@@ -371,6 +382,7 @@ def apply_preset_payload(settings, loaded):
             ensure_default_frame(layer)
             settings.active_layer_index = 0
         deserialize_base_res(settings, loaded.get("base_resolution"))
+        deserialize_camera_frame_border(settings, loaded.get("camera_frame_border"))
     elif isinstance(loaded, list):
         settings.layers.clear()
         layer = settings.layers.add()
@@ -468,6 +480,8 @@ def apply_preset_to_active_layer(settings, loaded):
                 deserialize_tap(target_layer, loaded.get("tap"))
         if "base_resolution" in loaded and isinstance(loaded.get("base_resolution"), dict):
             deserialize_base_res(settings, loaded.get("base_resolution"))
+        if "camera_frame_border" in loaded and isinstance(loaded.get("camera_frame_border"), dict):
+            deserialize_camera_frame_border(settings, loaded.get("camera_frame_border"))
     elif isinstance(loaded, list):
         deserialize_frames(target_layer, loaded)
 
@@ -1895,6 +1909,33 @@ class CCF_SceneSettings(PropertyGroup):
         update=on_base_res_value_update,
     )
 
+    # Full Camera Frame Border (displayed below Base Resolution)
+    show_camera_frame_border: BoolProperty(
+        name="Show Camera Frame Border",
+        description="Draw a colored border around the entire active camera frame in Camera View",
+        default=False,
+        update=tag_redraw_view3d,
+    )
+    camera_frame_border_color: FloatVectorProperty(
+        name="Border Color",
+        subtype='COLOR',
+        size=4,
+        min=0.0,
+        max=1.0,
+        default=(1.0, 0.8, 0.0, 1.0),
+        update=tag_redraw_view3d,
+    )
+    camera_frame_border_width: FloatProperty(
+        name="Border Line Width",
+        min=0.5,
+        max=20.0,
+        soft_min=1.0,
+        soft_max=10.0,
+        default=2.0,
+        subtype='PIXEL',
+        update=tag_redraw_view3d,
+    )
+
     # Custom Frame Layers (each layer holds frames, tap settings, and combined transform)
     layers: CollectionProperty(type=CCF_LayerItem)
     active_layer_index: IntProperty(
@@ -1961,6 +2002,31 @@ class CCF_SceneSettings(PropertyGroup):
 # ---------------------------------------------------------------------------
 # Serialization Helpers
 # ---------------------------------------------------------------------------
+
+def serialize_camera_frame_border(settings):
+    return {
+        "show_camera_frame_border": bool(settings.show_camera_frame_border),
+        "camera_frame_border_color": [float(c) for c in settings.camera_frame_border_color],
+        "camera_frame_border_width": float(settings.camera_frame_border_width),
+    }
+
+
+def deserialize_camera_frame_border(settings, border_dict):
+    if not isinstance(border_dict, dict):
+        return
+    if "show_camera_frame_border" in border_dict:
+        settings.show_camera_frame_border = bool(border_dict["show_camera_frame_border"])
+    if "camera_frame_border_color" in border_dict and len(border_dict["camera_frame_border_color"]) >= 3:
+        c = border_dict["camera_frame_border_color"]
+        settings.camera_frame_border_color = (
+            float(c[0]),
+            float(c[1]),
+            float(c[2]),
+            float(c[3]) if len(c) > 3 else 1.0,
+        )
+    if "camera_frame_border_width" in border_dict:
+        settings.camera_frame_border_width = float(border_dict["camera_frame_border_width"])
+
 
 def serialize_base_res(settings):
     return {
@@ -2096,16 +2162,18 @@ def deserialize_frames(layer, data_list):
     layer.active_index = 0 if len(layer.frames) > 0 else -1
 
 
-def serialize_layers(settings):
+def serialize_layers(settings, include_group_transform=True):
     data = []
     for layer in settings.layers:
-        data.append({
+        entry = {
             "name": layer.name,
             "visible": bool(layer.visible),
-            "group": serialize_group(layer),
             "frames": serialize_frames(layer),
             "tap": serialize_tap(layer),
-        })
+        }
+        if include_group_transform:
+            entry["group"] = serialize_group(layer)
+        data.append(entry)
     return data
 
 
@@ -2572,8 +2640,9 @@ class CCF_OT_SavePreset(Operator):
         preset_name = settings.new_preset_name.strip() or f"Preset {len(settings.presets) + 1:02d}"
         payload = {
             "base_resolution": serialize_base_res(settings),
+            "camera_frame_border": serialize_camera_frame_border(settings),
             "active_layer_index": int(settings.active_layer_index),
-            "layers": serialize_layers(settings),
+            "layers": serialize_layers(settings, include_group_transform=False),
         }
         data_str = json.dumps(payload, ensure_ascii=False)
 
@@ -2702,8 +2771,9 @@ class CCF_OT_ExportJSON(Operator):
         payload = {
             "version": 6,
             "base_resolution": serialize_base_res(settings),
+            "camera_frame_border": serialize_camera_frame_border(settings),
             "active_layer_index": int(settings.active_layer_index),
-            "layers": serialize_layers(settings),
+            "layers": serialize_layers(settings, include_group_transform=False),
         }
         path = self.filepath
         if not path.lower().endswith(".json"):
@@ -2953,6 +3023,17 @@ class CCF_PT_MainPanel(Panel):
         rcol.prop(settings, "base_res_preset", text="Resolution Preset")
         rcol.prop(settings, "base_res_x", text="X")
         rcol.prop(settings, "base_res_y", text="Y")
+
+        # 1.3 Camera Frame Border (below Base Resolution)
+        cb_box = layout.box()
+        cb_row = cb_box.row(align=True)
+        cb_row.prop(settings, "show_camera_frame_border", text="Camera Frame Border", icon='SHADING_BBOX')
+        if settings.show_camera_frame_border:
+            cb_col = cb_box.column(align=True)
+            cb_col.use_property_split = True
+            cb_col.use_property_decorate = False
+            cb_col.prop(settings, "camera_frame_border_color", text="Border Color")
+            cb_col.prop(settings, "camera_frame_border_width", text="Border Line Width")
 
         # 1.4 Prominent Thick Frame: Custom Frame Layers -> Selected Custom Frame Adjustment
         layers_adj_outer = _draw_prominent_frame(layout, thickness=3)
@@ -3245,6 +3326,20 @@ def _ccf_draw_callback_px():
 
     if settings.lock_screen_frame and not settings.has_base_ref:
         capture_base_camera_params(context, settings, cam_obj)
+
+    if getattr(settings, "show_camera_frame_border", False):
+        bounds = get_camera_2d_frame_bounds(context, region, rv3d, cam_obj)
+        if bounds is not None:
+            min_x, max_x, min_y, max_y = bounds
+            border_verts = [
+                (min_x, min_y), (max_x, min_y),
+                (max_x, min_y), (max_x, max_y),
+                (max_x, max_y), (min_x, max_y),
+                (min_x, max_y), (min_x, min_y),
+            ]
+            bcol = settings.camera_frame_border_color
+            if bcol[3] > 0.001:
+                draw_polyline_2d(border_verts, tuple(bcol), settings.camera_frame_border_width, region)
 
     for layer in settings.layers:
         if not layer.visible:
